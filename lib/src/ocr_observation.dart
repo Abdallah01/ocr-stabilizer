@@ -114,6 +114,10 @@ class OcrObservation<P> implements Observation<P> {
       );
 
   /// Returns a copy with the specified fields replaced.
+  ///
+  /// When [P] is nullable, passing `payload: null` leaves the current
+  /// [payload] unchanged (consistent with `DefaultTrackedBlock.copyWith`);
+  /// construct a new [OcrObservation] to clear a nullable payload to `null`.
   OcrObservation<P> copyWith({
     AbsoluteRect? absoluteRect,
     CoordinateContext? coordinates,

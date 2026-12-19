@@ -40,6 +40,52 @@ class _CustomObservation<P> implements Observation<P> {
   });
 }
 
+/// Hand-rolled Track<P> (not a DefaultTrackedBlock<P>) used to verify that
+/// OcrStabilizer preserves all eight Track fields when lifting custom tracks.
+class _CustomTrack<P> extends _CustomObservation<P> implements Track<P> {
+  @override
+  final int observationCount;
+
+  @override
+  final Map<int, int> classificationVotes;
+
+  @override
+  final CarouselVotes carouselVotes;
+
+  @override
+  final Map<String, TextVote> textVotes;
+
+  @override
+  final bool isProvisional;
+
+  @override
+  final int provisionalCapturesRemaining;
+
+  @override
+  final int groupSignature;
+
+  @override
+  final bool needsReclassification;
+
+  const _CustomTrack({
+    required super.absoluteRect,
+    required super.originalText,
+    required super.payload,
+    super.coordinates,
+    super.positionConfidence,
+    super.textConfidence,
+    super.sourceQuality,
+    this.observationCount = 1,
+    this.classificationVotes = const {},
+    this.carouselVotes = const CarouselVotes.none(),
+    this.textVotes = const {},
+    this.isProvisional = false,
+    this.provisionalCapturesRemaining = 0,
+    this.groupSignature = 0,
+    this.needsReclassification = false,
+  });
+}
+
 void main() {
   group('OcrObservation', () {
     test('defaults match Observation / DefaultTrackedBlock semantics', () {
@@ -170,6 +216,15 @@ void main() {
         () => base.copyWith(positionConfidence: const PositionConfidence(2.0)),
         throwsArgumentError,
       );
+
+      // Consistent with DefaultTrackedBlock.copyWith: passing payload: null
+      // on a nullable P leaves the existing payload unchanged.
+      final nullable = OcrObservation<String?>(
+        absoluteRect: AbsoluteRect.fromLTWH(10, 20, 100, 24),
+        originalText: 'Nullable',
+        payload: 'x',
+      );
+      expect(nullable.copyWith(payload: null).payload, 'x');
     });
 
     test('value equality, hashCode, cross-generic symmetry, and toString', () {
@@ -488,6 +543,134 @@ void main() {
       );
       expect(splitting, hasLength(1));
       expect(splitting.single.type, ContradictionType.splitting);
+    });
+
+    test('custom Track<P> preserves all 8 Track fields in stabilize and merge',
+        () {
+      final mutableClassVotes = <int, int>{20: 3};
+      final mutableTextVotes = <String, TextVote>{
+        'customtrack': const TextVote(
+          rawText: 'Custom track',
+          score: 2.7,
+          bestConfidence: 0.95,
+        ),
+      };
+      final customTrack = _CustomTrack<int>(
+        absoluteRect: AbsoluteRect.fromLTWH(10, 100, 220, 28),
+        originalText: 'Custom track',
+        payload: 42,
+        observationCount: 5,
+        classificationVotes: mutableClassVotes,
+        carouselVotes: CarouselVotes.seeded(2),
+        textVotes: mutableTextVotes,
+        isProvisional: true,
+        provisionalCapturesRemaining: 2,
+        groupSignature: 7,
+        needsReclassification: true,
+      );
+
+      final stabilizer = OcrStabilizer<int>(
+        contextualCheck: (fresh, existing) =>
+            fresh.groupSignature != existing.groupSignature,
+      );
+      final r1 = stabilizer.stabilize([customTrack]);
+      final stored = r1.stableBlocks.single;
+
+      expect(stored.observationCount, 5);
+      expect(stored.classificationVotes, {20: 3});
+      expect(stored.carouselVotes, CarouselVotes.seeded(2));
+      expect(stored.textVotes, {
+        'customtrack': const TextVote(
+          rawText: 'Custom track',
+          score: 2.7,
+          bestConfidence: 0.95,
+        ),
+      });
+      expect(stored.isProvisional, isTrue);
+      expect(stored.provisionalCapturesRemaining, 2);
+      expect(stored.groupSignature, 7);
+      expect(stored.needsReclassification, isTrue);
+
+      // Defensive unmodifiable copies isolate engine state from later mutations
+      // to the caller's vote maps.
+      mutableClassVotes[40] = 9;
+      mutableTextVotes['other'] = const TextVote(
+        rawText: 'Other',
+        score: 1.0,
+        bestConfidence: 1.0,
+      );
+      expect(stored.classificationVotes, {20: 3});
+      expect(stored.textVotes.keys, ['customtrack']);
+
+      // Because `isProvisional` was preserved, merging into `stored` enters
+      // the provisional-freeze path and decrements remaining captures.
+      final frozenOut = stabilizer.merge(
+        _CustomTrack<int>(
+          absoluteRect: AbsoluteRect.fromLTWH(10, 100, 220, 28),
+          originalText: 'Custom track',
+          payload: 42,
+        ),
+        stored,
+      );
+      expect(frozenOut.merged.isProvisional, isTrue);
+      expect(frozenOut.merged.provisionalCapturesRemaining, 1);
+
+      // Re-observing a non-provisional custom Track with a changed
+      // groupSignature fires contextualCheck in both merge() and stabilize().
+      final ctxStabilizer = OcrStabilizer<int>(
+        contextualCheck: (fresh, existing) =>
+            fresh.groupSignature != existing.groupSignature,
+      );
+      final seeded = ctxStabilizer
+          .stabilize([
+            _CustomTrack<int>(
+              absoluteRect: AbsoluteRect.fromLTWH(10, 100, 220, 28),
+              originalText: 'Context track',
+              payload: 42,
+              groupSignature: 7,
+            ),
+          ])
+          .stableBlocks
+          .single;
+      final changed = _CustomTrack<int>(
+        absoluteRect: AbsoluteRect.fromLTWH(10, 100, 220, 28),
+        originalText: 'Context track',
+        payload: 42,
+        groupSignature: 9,
+      );
+      expect(ctxStabilizer.merge(changed, seeded).contextInvalidated, isTrue);
+      expect(
+        ctxStabilizer.stabilize([changed]).invalidatedTexts,
+        ['Context track'],
+      );
+
+      // Invalid confidence on a custom Track still reports index / role.
+      const badTrack = _CustomTrack<int>(
+        absoluteRect: AbsoluteRect(Rect.fromLTWH(10, 100, 220, 28)),
+        originalText: 'Bad track',
+        payload: 1,
+        positionConfidence: PositionConfidence(double.nan),
+      );
+      expect(
+        () => stabilizer.stabilize([badTrack]),
+        throwsA(
+          isA<ArgumentError>().having(
+            (e) => e.message.toString(),
+            'message',
+            contains('observation at index 0'),
+          ),
+        ),
+      );
+      expect(
+        () => stabilizer.merge(badTrack, stored),
+        throwsA(
+          isA<ArgumentError>().having(
+            (e) => e.message.toString(),
+            'message',
+            contains('fresh'),
+          ),
+        ),
+      );
     });
   });
 }

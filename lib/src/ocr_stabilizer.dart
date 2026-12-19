@@ -7,6 +7,8 @@ import 'observation.dart';
 import 'ocr_observation.dart';
 import 'stabilization_engine.dart';
 import 'stabilization_result.dart';
+import 'text_vote.dart';
+import 'track.dart';
 
 /// The common path (#170): a [StabilizationEngine] over
 /// [DefaultTrackedBlock]s with the merger already wired, accepting any
@@ -33,13 +35,21 @@ import 'stabilization_result.dart';
 /// `existing.applyMerge(merge)`, so this class supplies it. [stabilize],
 /// [merge], [detectGroupingContradictions], and
 /// [detectSplittingContradictions] accept any [Observation] (including
-/// [OcrObservation] and [DefaultTrackedBlock]), lifting plain observations
-/// into first-observation [DefaultTrackedBlock]s while passing existing
-/// [DefaultTrackedBlock] instances through unchanged. Everything else is
-/// inherited unchanged, and every [StabilizationEngine] constructor option is
-/// forwarded, so a caller who later needs a custom `Track` type moves to
-/// [StabilizationEngine] with no behaviour change — the two are equivalent
-/// capture for capture (`test/ocr_stabilizer_test.dart` pins that).
+/// [OcrObservation] and [DefaultTrackedBlock]):
+///
+/// - Existing [DefaultTrackedBlock] instances pass through unchanged.
+/// - Other [Track] implementations are lifted into [DefaultTrackedBlock]s
+///   preserving all eight `Track` state fields alongside the seven
+///   `Observation` fields (use [StabilizationEngine] directly if you need your
+///   own custom `Track` subtype returned).
+/// - Plain [Observation]s (such as [OcrObservation]) are lifted via
+///   [DefaultTrackedBlock.fromObservation].
+///
+/// Everything else is inherited unchanged, and every [StabilizationEngine]
+/// constructor option is forwarded, so a caller who later needs a custom
+/// `Track` type moves to [StabilizationEngine] with no behaviour change — the
+/// two are equivalent capture for capture (`test/ocr_stabilizer_test.dart`
+/// pins that).
 ///
 /// Start with the defaults. The configuration is the escape hatch:
 ///
@@ -64,7 +74,8 @@ class OcrStabilizer<P> extends StabilizationEngine<DefaultTrackedBlock<P>, P> {
   /// Accepts any [Iterable] of [Observation] (e.g. `ocrResults.map(...)` of
   /// [OcrObservation]s, or an existing `List<DefaultTrackedBlock<P>>`).
   /// Existing [DefaultTrackedBlock] instances pass through untouched; other
-  /// [Observation] implementations are lifted via
+  /// [Track] implementations are lifted with their `Track` fields preserved;
+  /// plain [Observation] implementations are lifted via
   /// [DefaultTrackedBlock.fromObservation].
   ///
   /// Throws [ArgumentError] if any observation carries an invalid (NaN,
@@ -79,7 +90,9 @@ class OcrStabilizer<P> extends StabilizationEngine<DefaultTrackedBlock<P>, P> {
   ///
   /// If [fresh] is already a [DefaultTrackedBlock], it passes through
   /// untouched; otherwise it is validated (with `'fresh'` context) and lifted
-  /// via [DefaultTrackedBlock.fromObservation].
+  /// into a [DefaultTrackedBlock] (preserving `Track` fields if [fresh]
+  /// implements [Track], or using [DefaultTrackedBlock.fromObservation] for a
+  /// plain [Observation]).
   @override
   MergeOutput<DefaultTrackedBlock<P>> merge(
     Observation<P> fresh,
@@ -104,6 +117,33 @@ class OcrStabilizer<P> extends StabilizationEngine<DefaultTrackedBlock<P>, P> {
   ) =>
           super.detectSplittingContradictions(_liftAll(freshBlocks));
 
+  static DefaultTrackedBlock<P> _toTrackedBlock<P>(
+    Observation<P> observation,
+  ) {
+    if (observation is DefaultTrackedBlock<P>) return observation;
+    if (observation is Track<P>) {
+      return DefaultTrackedBlock<P>(
+        absoluteRect: observation.absoluteRect,
+        payload: observation.payload,
+        coordinates: observation.coordinates,
+        originalText: observation.originalText,
+        positionConfidence: observation.positionConfidence,
+        textConfidence: observation.textConfidence,
+        sourceQuality: observation.sourceQuality,
+        observationCount: observation.observationCount,
+        classificationVotes:
+            Map<int, int>.unmodifiable(observation.classificationVotes),
+        carouselVotes: observation.carouselVotes,
+        textVotes: Map<String, TextVote>.unmodifiable(observation.textVotes),
+        isProvisional: observation.isProvisional,
+        provisionalCapturesRemaining: observation.provisionalCapturesRemaining,
+        groupSignature: observation.groupSignature,
+        needsReclassification: observation.needsReclassification,
+      );
+    }
+    return DefaultTrackedBlock<P>.fromObservation(observation);
+  }
+
   static DefaultTrackedBlock<P> _liftOne<P>(
     Observation<P> observation, {
     String? role,
@@ -119,7 +159,7 @@ class OcrStabilizer<P> extends StabilizationEngine<DefaultTrackedBlock<P>, P> {
       observation.textConfidence.raw,
       prefix: role,
     );
-    return DefaultTrackedBlock<P>.fromObservation(observation);
+    return _toTrackedBlock(observation);
   }
 
   static List<DefaultTrackedBlock<P>> _liftAll<P>(
@@ -146,7 +186,7 @@ class OcrStabilizer<P> extends StabilizationEngine<DefaultTrackedBlock<P>, P> {
             prefix: prefix,
           );
         }
-        lifted.add(DefaultTrackedBlock<P>.fromObservation(obs));
+        lifted.add(_toTrackedBlock(obs));
       }
       index++;
     }
