@@ -4,6 +4,7 @@
 import 'carousel_votes.dart';
 import 'internal/confidence_validation.dart';
 import 'merge_result.dart';
+import 'observation.dart';
 import 'track.dart';
 import 'text_vote.dart';
 import 'types/absolute_rect.dart';
@@ -117,6 +118,26 @@ class DefaultTrackedBlock<T> implements Track<T> {
     assertConfidenceRange('positionConfidence', positionConfidence.raw);
     assertConfidenceRange('textConfidence', textConfidence.raw);
   }
+
+  /// Creates a first-observation [DefaultTrackedBlock] from any [Observation].
+  ///
+  /// Copies the seven [Observation] fields verbatim and initializes the eight
+  /// `Track` state fields to their first-observation defaults (`observationCount:
+  /// 1`, empty vote histograms, non-provisional). Always returns a fresh
+  /// first-observation track even if [observation] already implements [Track].
+  ///
+  /// Throws [ArgumentError] if [observation]'s confidences are not finite
+  /// doubles in `[0.0, 1.0]`.
+  factory DefaultTrackedBlock.fromObservation(Observation<T> observation) =>
+      DefaultTrackedBlock<T>(
+        absoluteRect: observation.absoluteRect,
+        payload: observation.payload,
+        coordinates: observation.coordinates,
+        originalText: observation.originalText,
+        positionConfidence: observation.positionConfidence,
+        textConfidence: observation.textConfidence,
+        sourceQuality: observation.sourceQuality,
+      );
 
   /// Per-field immutable update. Pass only the fields that change.
   ///

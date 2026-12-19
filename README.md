@@ -36,13 +36,13 @@ import 'package:ocr_stabilizer/ocr_stabilizer.dart';
 final stabilizer = OcrStabilizer<MyPayload>();
 
 // Every capture: wrap your OCR boxes, hand them over, render what comes back.
-final observations = ocrResults.map((r) => DefaultTrackedBlock<MyPayload>(
-  absoluteRect: AbsoluteRect(r.rect), // page coordinates, wrapped (see Level 1)
-  originalText: r.text,
-  payload: r.payload,                 // anything of yours; the engine never reads it
-)).toList();
-
-final result = stabilizer.stabilize(observations);
+final result = stabilizer.stabilize(
+  ocrResults.map((r) => OcrObservation<MyPayload>(
+    absoluteRect: AbsoluteRect(r.rect), // page coordinates, wrapped (see Level 1)
+    originalText: r.text,
+    payload: r.payload,                 // anything of yours; the engine never reads it
+  )),
+);
 
 for (final block in result.stableBlocks) {
   renderText(text: block.originalText, rect: block.absoluteRect.raw);
@@ -50,7 +50,8 @@ for (final block in result.stableBlocks) {
 ```
 
 (`r.rect` is the package's own `Rect`; a Flutter `ui.Rect` becomes one with
-`.toStabilizer()` from [Platform support](#platform-support).)
+`.toStabilizer()` from [Platform support](#platform-support). No custom
+payload? Use `OcrStabilizer<void>()` with `OcrObservation.plain(...)`.)
 
 That is the whole basic integration. `result.stableBlocks` are the blocks to
 draw for **this** capture: a block is drawable from its first observation,
@@ -65,8 +66,10 @@ model](doc/TIMING_MODEL.md)). Runnable version:
   its own validation history in [`doc/`](doc/README.md), and an entry that
   overrides one says so in its caption (the demo below names its one
   override). Configuration is the escape hatch, not a setup step.
-- **Two fields are required** on `DefaultTrackedBlock`: `absoluteRect` and
-  `payload`. Confidences default to ground truth; pass
+- **Three fields are required** on `OcrObservation`: `absoluteRect`,
+  `originalText`, and `payload` (or just `absoluteRect` + `originalText`
+  with `OcrObservation.plain(...)` when you carry no payload). Confidences
+  default to ground truth; pass
   `positionConfidence: PositionConfidence.from(x)` /
   `textConfidence: TextConfidence.from(x)` only if your OCR gives you them.
 - **Coordinates: most users should use `CoordinateContext.page()`.** It
@@ -106,13 +109,17 @@ You give the engine **observations**; it keeps **tracks**.
 
 - An `Observation<T>` is what you supply per capture: rect, text,
   coordinates, two confidences, source quality, payload (7 getters).
+  `OcrObservation<P>` (and `OcrObservation.plain`) is the ready-made
+  immutable implementation you pass into `OcrStabilizer`.
 - A `Track<T>` is an observation plus the state the engine accumulates:
   observation count, text and classification votes, provisional status
   (8 more getters). The engine only ever reads the observation half of a
   fresh block and writes the state half through a merger.
-- `DefaultTrackedBlock<T>` is a ready-made `Track<T>` with defaults for the
-  state half. **You normally do not implement `Track`.** Give the engine
-  fresh observations as `DefaultTrackedBlock`s and let it carry the state.
+- `DefaultTrackedBlock<T>` is the ready-made `Track<T>` that `OcrStabilizer`
+  maintains and returns in `result.stableBlocks`. **You normally do not
+  implement `Track` or instantiate `DefaultTrackedBlock` directly** — hand
+  in `OcrObservation`s and let the stabilizer lift and track them (existing
+  `DefaultTrackedBlock` inputs still pass through unchanged).
 
 Each `stabilize()` call dedups the capture, matches each fresh block to a
 tracked one, decides whether a group of blocks moved together (a real
@@ -206,9 +213,9 @@ The types on the basic path, in the order you meet them:
 
 | Type | Purpose |
 |------|---------|
-| `OcrStabilizer<P>` | The common path: `stabilize(blocks)` per capture, defaults for everything, one generic parameter (your payload) |
-| `DefaultTrackedBlock<P>` | The block you construct per OCR box: `absoluteRect` + `payload` required, defaults for the rest |
-| `StabilizationResult<DefaultTrackedBlock<P>>` | What `stabilize()` returns: `stableBlocks` to draw, plus the optional `coherentShift` / `identityTurnover` / `transformEstimate` signals |
+| `OcrStabilizer<P>` | The common path: `stabilize(observations)` per capture, defaults for everything, one generic parameter (your payload) |
+| `OcrObservation<P>` | The per-capture observation you construct per OCR box: `absoluteRect` + `originalText` + `payload` required (or `OcrObservation.plain(...)` with no payload), defaults for the rest |
+| `StabilizationResult<DefaultTrackedBlock<P>>` | What `stabilize()` returns: `stableBlocks` (tracked `DefaultTrackedBlock<P>`s) to draw, plus the optional `coherentShift` / `identityTurnover` / `transformEstimate` signals |
 | `CoordinateContext` | `page()` (the default — omit it), `innerScroller(...)`, `viewport(...)` |
 
 You might need `StabilizerConfig` (a lever with a measured reason) and

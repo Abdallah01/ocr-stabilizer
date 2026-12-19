@@ -21,9 +21,10 @@
 /// - [BandPredicateException] — typed wrapper for throws raised by a
 ///   consumer-supplied [BandSpatialPredicate]. Catch this to distinguish
 ///   predicate failures from engine-internal errors.
-/// - [Observation] / [Track] / [DefaultTrackedBlock] — the
-///   typed block hierarchy. Consumers either supply a custom
-///   `Track<P>` or use the default implementation.
+/// - [Observation] / [OcrObservation] / [Track] / [DefaultTrackedBlock] — the
+///   typed block hierarchy. Pass [OcrObservation] (or [OcrObservation.plain])
+///   into [OcrStabilizer], or supply a custom `Track<P>` to
+///   [StabilizationEngine].
 /// - [PositionConfidence] / [TextConfidence] — `extension type`-wrapped
 ///   confidences with construction-time invariant guards.
 ///
@@ -49,6 +50,7 @@ export 'src/confidence.dart';
 export 'src/default_tracked_block.dart';
 export 'src/merge_decision_diagnostic.dart';
 export 'src/ocr_block.dart';
+export 'src/ocr_observation.dart';
 export 'src/otsu_threshold.dart';
 export 'src/paragraph_grouper.dart';
 export 'src/classification_input.dart';

@@ -64,6 +64,25 @@
   order). Engine 1,542 → 1,474 lines. Not exported.
 
 ### Added
+- **`OcrObservation<P>`, `OcrObservation.plain`, `DefaultTrackedBlock.fromObservation`,
+  and widened `OcrStabilizer<P>` entry points.** Callers on the common path no
+  longer construct `DefaultTrackedBlock<P>` (a full `Track` carrying engine state)
+  on every capture: `OcrObservation<P>` is an `@immutable` concrete `Observation<P>`
+  with value equality (`==` / `hashCode`), `copyWith`, `toString`, release-mode
+  confidence validation, and required `absoluteRect` / `originalText` / `payload`
+  (or `OcrObservation.plain(...)` returning `OcrObservation<Null>` for payload-free
+  `OcrStabilizer<void>()` / `OcrStabilizer<Null>()` streams). `OcrStabilizer<P>`
+  widens `stabilize`, `detectGroupingContradictions`, and
+  `detectSplittingContradictions` to `Iterable<Observation<P>>` (so `.map(...)`
+  flows in without `.toList()`) and `merge` to `Observation<P>`, passing existing
+  `DefaultTrackedBlock<P>` instances through untouched, lifting any other `Track<P>`
+  implementation into a `DefaultTrackedBlock<P>` with all eight `Track` state fields
+  preserved, and lifting plain observations via `DefaultTrackedBlock.fromObservation`
+  (first-observation defaults). `OcrObservation.copyWith(payload: null)` keeps the
+  current payload, like `DefaultTrackedBlock.copyWith`. `test/ocr_stabilizer_test.dart`
+  pins capture-for-capture identity between lazy `Iterable<OcrObservation>`,
+  `DefaultTrackedBlock`, and `StabilizationEngine`. README, API reference, and
+  `example/example.dart` now lead with `OcrObservation`. Additive; no numerics changed.
 - **`OcrStabilizer<P>` — the common path is one object (#170).**
   `OcrStabilizer<MyPayload>()` is `StabilizationEngine<DefaultTrackedBlock<MyPayload>,
   MyPayload>` with the canonical merger (`existing.applyMerge(merge)`) already wired:
