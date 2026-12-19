@@ -75,8 +75,11 @@
   widens `stabilize`, `detectGroupingContradictions`, and
   `detectSplittingContradictions` to `Iterable<Observation<P>>` (so `.map(...)`
   flows in without `.toList()`) and `merge` to `Observation<P>`, passing existing
-  `DefaultTrackedBlock<P>` instances through untouched and lifting other
-  observations via `DefaultTrackedBlock.fromObservation`. `test/ocr_stabilizer_test.dart`
+  `DefaultTrackedBlock<P>` instances through untouched, lifting any other `Track<P>`
+  implementation into a `DefaultTrackedBlock<P>` with all eight `Track` state fields
+  preserved, and lifting plain observations via `DefaultTrackedBlock.fromObservation`
+  (first-observation defaults). `OcrObservation.copyWith(payload: null)` keeps the
+  current payload, like `DefaultTrackedBlock.copyWith`. `test/ocr_stabilizer_test.dart`
   pins capture-for-capture identity between lazy `Iterable<OcrObservation>`,
   `DefaultTrackedBlock`, and `StabilizationEngine`. README, API reference, and
   `example/example.dart` now lead with `OcrObservation`. Additive; no numerics changed.

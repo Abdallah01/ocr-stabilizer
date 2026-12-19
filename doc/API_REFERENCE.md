@@ -68,9 +68,13 @@ and its entry points (`stabilize`, `merge`, `detectGroupingContradictions`,
 `detectSplittingContradictions`) widened to accept any `Observation<P>`
 (such as `OcrObservation<P>` or `DefaultTrackedBlock<P>`, lazily via
 `Iterable<Observation<P>>` for batch calls). Plain observations are lifted
-via `DefaultTrackedBlock.fromObservation`, while existing
-`DefaultTrackedBlock` instances pass through unchanged; the differential
-test pins both paths identical capture for capture to `StabilizationEngine`.
+via `DefaultTrackedBlock.fromObservation` (first-observation `Track`
+defaults), existing `DefaultTrackedBlock` instances pass through unchanged,
+and any other `Track<P>` implementation is lifted into a
+`DefaultTrackedBlock<P>` with its eight `Track` state fields preserved (use
+`StabilizationEngine` directly to get your own `Track` subtype back); the
+differential test pins the first two paths identical capture for capture to
+`StabilizationEngine`.
 Its optional constructor arguments are the engine's: `config`,
 `driftTracker`, `spatialIndex`, `submapMembership`, `contextualCheck`. Read
 back `driftTracker`, `spatialIndex` (as a `SpatialIndexView`) and
@@ -82,7 +86,10 @@ back `driftTracker`, `spatialIndex` (as a `SpatialIndexView`) and
 
 A concrete, `@immutable` `Observation<P>` with value equality (`==` /
 `hashCode`), `copyWith`, and `toString`. Carries only the 7 per-capture
-input fields — none of the engine's accumulated `Track` state. Required:
+input fields — none of the engine's accumulated `Track` state.
+`copyWith(payload: null)` keeps the current payload (as on
+`DefaultTrackedBlock.copyWith`); construct a new `OcrObservation` to clear a
+nullable payload. Required:
 `absoluteRect` (an `AbsoluteRect`, i.e. `AbsoluteRect(rect)` or
 `AbsoluteRect.fromLTWH(...)`), `originalText`, and `payload`. For
 payload-free streams, use `OcrObservation.plain(absoluteRect:, originalText:)`
