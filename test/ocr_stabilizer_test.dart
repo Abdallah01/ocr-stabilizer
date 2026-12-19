@@ -102,6 +102,38 @@ void main() {
       expect(captureIndex, 40);
     });
 
+    test('is capture-for-capture identical when fed lazy Iterable<OcrObservation> '
+        'vs DefaultTrackedBlock', () {
+      final viaObs = OcrStabilizer<int>();
+      final viaTracked = OcrStabilizer<int>();
+      final viaEngine = StabilizationEngine<DefaultTrackedBlock<int>, int>(
+        merger: (existing, fresh, merge) => existing.applyMerge(merge),
+      );
+      var captureIndex = 0;
+      for (final capture in _stream()) {
+        final lazyObs = capture.map(
+          (b) => OcrObservation<int>(
+            absoluteRect: b.absoluteRect,
+            originalText: b.originalText,
+            payload: b.payload,
+            coordinates: b.coordinates,
+            positionConfidence: b.positionConfidence,
+            textConfidence: b.textConfidence,
+            sourceQuality: b.sourceQuality,
+          ),
+        );
+        final ro = viaObs.stabilize(lazyObs);
+        final rt = viaTracked.stabilize(capture);
+        final re = viaEngine.stabilize(capture);
+        expect(_fingerprint(ro), _fingerprint(rt),
+            reason: 'capture $captureIndex diverged vs DefaultTrackedBlock');
+        expect(_fingerprint(ro), _fingerprint(re),
+            reason: 'capture $captureIndex diverged vs StabilizationEngine');
+        captureIndex++;
+      }
+      expect(captureIndex, 40);
+    });
+
     test('is identical under a non-default config too (retention 2, '
         'band fallback observeOnly)', () {
       final config = StabilizerConfig(

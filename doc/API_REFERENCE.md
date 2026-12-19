@@ -28,9 +28,9 @@ than the engine), *No — static* (a helper with a private constructor).
 
 | Type | Public? | Usually instantiate? | Purpose |
 |------|---------|----------------------|---------|
-| `OcrStabilizer<P>` | Yes | **Yes** — one per capture stream | The common path: `stabilize(blocks)` per capture, defaults for everything, one generic parameter (your payload) |
-| `DefaultTrackedBlock<P>` | Yes | **Yes** — one per OCR box, every capture | The block you construct: `absoluteRect` + `payload` required, defaults for the rest |
-| `StabilizationResult<DefaultTrackedBlock<P>>` | Yes | Returned by engine | `stableBlocks` to draw, plus the optional `coherentShift` / `identityTurnover` / `transformEstimate` signals |
+| `OcrStabilizer<P>` | Yes | **Yes** — one per capture stream | The common path: `stabilize(observations)` per capture (accepts any `Iterable<Observation<P>>`), defaults for everything, one generic parameter (your payload) |
+| `OcrObservation<P>` | Yes | **Yes** — one per OCR box, every capture | The immutable per-capture observation you construct: `absoluteRect` + `originalText` + `payload` required (or `OcrObservation.plain(...)` with no payload), defaults for the rest |
+| `StabilizationResult<DefaultTrackedBlock<P>>` | Yes | Returned by engine | `stableBlocks` (tracked `DefaultTrackedBlock<P>`s) to draw, plus the optional `coherentShift` / `identityTurnover` / `transformEstimate` signals |
 | `CoordinateContext` | Yes | Optional — `page()` is the default, so omit it | Which frame a rect is in: `page(scroll:)`, `innerScroller(...)`, `viewport(...)` |
 
 ### You might need this
@@ -38,7 +38,8 @@ than the engine), *No — static* (a helper with a private constructor).
 | Type | Public? | Usually instantiate? | Purpose |
 |------|---------|----------------------|---------|
 | `StabilizerConfig` (+ `MatchingConfig`, `MergeConfig`, `StepResponseConfig`, `RetentionConfig`, `DiagnosticsConfig`) | Yes | Optional — only with a measured reason | Every engine lever, grouped by stage |
-| `Observation<T>` / `Track<T>` | Yes | Usually no — `DefaultTrackedBlock` implements them | The contract a block satisfies; implement it yourself only for custom persistent state |
+| `DefaultTrackedBlock<T>` | Yes | Returned by `OcrStabilizer` (construct directly only to seed `Track` state) | Concrete `Track<T>` with defaults, `fromObservation(...)`, `copyWith`, and `applyMerge(MergeResult)` |
+| `Observation<T>` / `Track<T>` | Yes | Usually no — `OcrObservation` / `DefaultTrackedBlock` implement them | The contract a block satisfies; implement `Track` yourself only for custom persistent state |
 | `StabilizationEngine<T, P>` | Yes | Optional — only for a custom `Track` | The general engine; `OcrStabilizer` is its thin subclass |
 | `ParagraphGrouper` | Yes | Optional — AFTER the engine | Groups stable blocks into translation-sized units; not part of the identity model |
 
@@ -58,25 +59,49 @@ capture stream.
 
 ```dart
 final stabilizer = OcrStabilizer<MyPayload>();           // defaults
-final result = stabilizer.stabilize(observations);       // per capture
+final result = stabilizer.stabilize(observations);       // Iterable<Observation<P>>
 ```
 
-`OcrStabilizer<P>` is exactly
-`StabilizationEngine<DefaultTrackedBlock<P>, P>` with the merger pre-wired
-as `(existing, _, merge) => existing.applyMerge(merge)`; the differential
-test pins the two identical capture for capture. Its optional constructor
-arguments are the engine's: `config`, `driftTracker`, `spatialIndex`,
-`submapMembership`, `contextualCheck`. Read back `driftTracker`,
-`spatialIndex` (as a `SpatialIndexView`) and `bandStats` for observation.
+`OcrStabilizer<P>` is `StabilizationEngine<DefaultTrackedBlock<P>, P>` with
+the merger pre-wired as `(existing, _, merge) => existing.applyMerge(merge)`
+and its entry points (`stabilize`, `merge`, `detectGroupingContradictions`,
+`detectSplittingContradictions`) widened to accept any `Observation<P>`
+(such as `OcrObservation<P>` or `DefaultTrackedBlock<P>`, lazily via
+`Iterable<Observation<P>>` for batch calls). Plain observations are lifted
+via `DefaultTrackedBlock.fromObservation`, while existing
+`DefaultTrackedBlock` instances pass through unchanged; the differential
+test pins both paths identical capture for capture to `StabilizationEngine`.
+Its optional constructor arguments are the engine's: `config`,
+`driftTracker`, `spatialIndex`, `submapMembership`, `contextualCheck`. Read
+back `driftTracker`, `spatialIndex` (as a `SpatialIndexView`) and
+`bandStats` for observation.
 
-### DefaultTrackedBlock\<T\>
+### OcrObservation\<P\> (3.1.0+)
 
 **Do I normally instantiate this?** Yes — one per OCR box, every capture.
 
-A concrete `Track<T>` with documented defaults, `copyWith`, and
-`applyMerge(MergeResult)`. Required: `absoluteRect` (an `AbsoluteRect`,
-i.e. `AbsoluteRect(rect)` or `AbsoluteRect.fromLTWH(...)`) and `payload`.
-Confidences default to ground truth; `coordinates` defaults to
+A concrete, `@immutable` `Observation<P>` with value equality (`==` /
+`hashCode`), `copyWith`, and `toString`. Carries only the 7 per-capture
+input fields — none of the engine's accumulated `Track` state. Required:
+`absoluteRect` (an `AbsoluteRect`, i.e. `AbsoluteRect(rect)` or
+`AbsoluteRect.fromLTWH(...)`), `originalText`, and `payload`. For
+payload-free streams, use `OcrObservation.plain(absoluteRect:, originalText:)`
+with `OcrStabilizer<void>()` or `OcrStabilizer<Null>()`. Confidences default
+to ground truth and are validated at construction (throwing `ArgumentError`
+in release builds); `coordinates` defaults to `CoordinateContext.page()`.
+
+### DefaultTrackedBlock\<T\>
+
+**Do I normally instantiate this?** Usually no on the `OcrStabilizer` path
+— `OcrStabilizer` returns `DefaultTrackedBlock<P>`s in `result.stableBlocks`
+and lifts `OcrObservation<P>` inputs automatically. Construct it directly
+(or via `DefaultTrackedBlock.fromObservation(obs)`) if you use
+`StabilizationEngine` directly or want to pre-seed `Track` fields such as
+`groupSignature` or `CarouselVotes.seeded(...)`.
+
+A concrete `Track<T>` with documented defaults, `fromObservation`,
+`copyWith`, and `applyMerge(MergeResult)`. Required: `absoluteRect` and
+`payload`. Confidences default to ground truth; `coordinates` defaults to
 `CoordinateContext.page()`; the state half (observation count, votes,
 provisional status) starts at "first observation" and the engine carries
 it from there.
@@ -360,7 +385,7 @@ Every exported type, with the same two columns as the tier table.
 
 | Type | Public? | Usually instantiate? | Purpose |
 |------|---------|----------------------|---------|
-| `Observation<T>` | Yes | Usually no (implemented by `DefaultTrackedBlock`) | Core block contract (7 getters including the opaque `payload`; the 2.x coordinate flags are derived views) |
+| `Observation<T>` | Yes | Usually no (implemented by `OcrObservation` and `DefaultTrackedBlock`) | Core block contract (7 getters including the opaque `payload`; the 2.x coordinate flags are derived views) |
 | `Track<T>` | Yes | Usually no (implemented by `DefaultTrackedBlock`) | Extends `Observation`; adds observation history (8 getters: counts, votes, provisional state) |
 | `ClassificationInput` | Yes | Usually no | Platform-agnostic viewport geometry |
 | `CarouselInput` | Yes | Usually no | Carousel-specific geometry |
@@ -402,7 +427,8 @@ Every exported type, with the same two columns as the tier table.
 
 | Type | Public? | Usually instantiate? | Purpose |
 |------|---------|----------------------|---------|
-| `DefaultTrackedBlock<T>` | Yes | **Yes** | Concrete `Track<T>` with documented defaults, `copyWith`, and `applyMerge(MergeResult)` — the fastest path for new integrators |
+| `OcrObservation<P>` | Yes | **Yes** | Concrete `@immutable` `Observation<P>` with value equality, `copyWith`, and `OcrObservation.plain(...)` — the primary Level 1 input to `OcrStabilizer` (3.1.0+) |
+| `DefaultTrackedBlock<T>` | Yes | Returned by `OcrStabilizer` (or direct for `StabilizationEngine`) | Concrete `Track<T>` with documented defaults, `fromObservation(...)`, `copyWith`, and `applyMerge(MergeResult)` |
 
 ### Result Types
 
