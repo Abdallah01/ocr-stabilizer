@@ -428,6 +428,7 @@
         <p>Interactive replay of committed ML Kit, reflow, and Tesseract corpora through <code>OcrStabilizer</code> — no mock-ups.</p>
       </div>
       <div class="links">
+        <a href="blog/why-live-ocr-flickers.html">Article</a>
         <a class="primary" href="https://pub.dev/packages/ocr_stabilizer" target="_blank" rel="noopener">pub.dev</a>
         <a href="https://github.com/Abdallah01/ocr-stabilizer" target="_blank" rel="noopener">GitHub</a>
       </div>
@@ -877,7 +878,38 @@
       bindHover(els.rawCanvas, 'raw');
       bindHover(els.stabCanvas, 'stab');
 
-      selectDataset(0);
+      function applyHash() {
+        const raw = window.location.hash.replace(/^#/, '').trim();
+        if (!raw) {
+          selectDataset(0);
+          return;
+        }
+        const [dsId, armId, frameStr] = raw.split(':');
+        const dsIdx = state.datasets.findIndex((d) => d.id === dsId);
+        selectDataset(dsIdx >= 0 ? dsIdx : 0);
+        if (armId) {
+          const armIdx = currentDataset().arms.findIndex((a) => a.id === armId);
+          if (armIdx >= 0) {
+            state.armIdx = armIdx;
+            els.armSelect.value = String(armIdx);
+          }
+        }
+        if (frameStr !== undefined) {
+          const f = Number(frameStr);
+          if (Number.isInteger(f) && f >= 0 && f < currentDataset().raw.length) {
+            state.frameIdx = f;
+            state.playing = false;
+          }
+        }
+        render();
+      }
+
+      window.addEventListener('hashchange', () => {
+        applyHash();
+        restartTimer();
+      });
+
+      applyHash();
       restartTimer();
     }
 

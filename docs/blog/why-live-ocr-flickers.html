@@ -1,0 +1,493 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Why Live ML Kit OCR Overlays Flicker in Flutter (and How to Stabilize Them in Pure Dart)</title>
+  <meta name="description" content="Naive EMA smoothing fails on live OCR overlays when text reflows, characters flip, or lines split. Here is the engineering breakdown and a pure-Dart drop-in fix backed by real Galaxy S25 ML Kit captures.">
+  <link rel="canonical" href="https://abdallah01.github.io/ocr-stabilizer/blog/why-live-ocr-flickers.html">
+  <meta property="og:type" content="article">
+  <meta property="og:title" content="Why Live ML Kit OCR Overlays Flicker in Flutter (and How to Stabilize Them in Pure Dart)">
+  <meta property="og:description" content="Real Galaxy S25 ML Kit captures, why naive smoothing lags 274 px behind layout reflows, and a 10-line pure-Dart drop-in fix.">
+  <meta property="og:url" content="https://abdallah01.github.io/ocr-stabilizer/blog/why-live-ocr-flickers.html">
+  <meta property="og:image" content="https://raw.githubusercontent.com/Abdallah01/ocr-stabilizer/9e8df3f/doc/media/stabilizer-demo-mlkit.gif">
+  <meta name="twitter:card" content="summary_large_image">
+  <style>
+    :root {
+      --bg: #0d1117;
+      --surface: #161b22;
+      --surface-2: #1f2630;
+      --border: #30363d;
+      --text: #e6edf3;
+      --muted: #8b949e;
+      --accent: #58a6ff;
+      --stab: #3fb950;
+      --stab-soft: rgba(63, 185, 80, 0.14);
+      --raw: #f85149;
+      --amber: #d29922;
+      --radius: 10px;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--sans);
+      line-height: 1.7;
+      font-size: 16.5px;
+    }
+
+    .topbar {
+      border-bottom: 1px solid var(--border);
+      background: rgba(13, 17, 23, 0.92);
+      position: sticky;
+      top: 0;
+      backdrop-filter: blur(8px);
+      z-index: 10;
+    }
+
+    .topbar-inner {
+      max-width: 780px;
+      margin: 0 auto;
+      padding: 12px 20px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .topbar a.brand {
+      text-decoration: none;
+      color: var(--text);
+      font-weight: 700;
+      font-size: 15px;
+      font-family: var(--mono);
+    }
+
+    .nav {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .nav a {
+      text-decoration: none;
+      font-size: 13px;
+      font-weight: 600;
+      padding: 5px 11px;
+      border-radius: 7px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+    }
+
+    .nav a:hover {
+      border-color: var(--accent);
+      background: var(--surface-2);
+    }
+
+    .nav a.primary {
+      background: #238636;
+      border-color: #2ea043;
+      color: #fff;
+    }
+
+    article {
+      max-width: 780px;
+      margin: 0 auto;
+      padding: 36px 20px 72px;
+    }
+
+    .eyebrow {
+      font-family: var(--mono);
+      font-size: 12px;
+      color: var(--stab);
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      margin-bottom: 10px;
+    }
+
+    h1 {
+      margin: 0 0 14px;
+      font-size: clamp(26px, 4.5vw, 36px);
+      line-height: 1.22;
+      letter-spacing: -0.025em;
+    }
+
+    .lead {
+      font-size: 18px;
+      color: var(--muted);
+      margin: 0 0 24px;
+      line-height: 1.55;
+    }
+
+    .meta {
+      font-family: var(--mono);
+      font-size: 12.5px;
+      color: var(--muted);
+      padding-bottom: 20px;
+      border-bottom: 1px solid var(--border);
+      margin-bottom: 28px;
+    }
+
+    h2 {
+      margin: 40px 0 12px;
+      font-size: 23px;
+      line-height: 1.3;
+      letter-spacing: -0.015em;
+      padding-top: 8px;
+      border-top: 1px solid rgba(48, 54, 61, 0.55);
+    }
+
+    h3 {
+      margin: 26px 0 8px;
+      font-size: 18px;
+    }
+
+    p { margin: 0 0 16px; }
+
+    ul, ol {
+      margin: 0 0 18px;
+      padding-left: 22px;
+    }
+
+    li { margin-bottom: 7px; }
+
+    a {
+      color: var(--accent);
+      text-decoration: none;
+    }
+
+    a:hover { text-decoration: underline; }
+
+    code {
+      font-family: var(--mono);
+      font-size: 0.88em;
+      background: var(--surface);
+      padding: 2px 6px;
+      border-radius: 5px;
+      border: 1px solid rgba(48, 54, 61, 0.7);
+    }
+
+    pre {
+      margin: 0 0 20px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 15px 17px;
+      overflow-x: auto;
+      line-height: 1.5;
+    }
+
+    pre code {
+      background: none;
+      border: none;
+      padding: 0;
+      font-size: 13.5px;
+      color: var(--text);
+    }
+
+    figure {
+      margin: 24px 0;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 14px;
+    }
+
+    figure img {
+      display: block;
+      width: 100%;
+      height: auto;
+      border-radius: 6px;
+      background: #fff;
+    }
+
+    figcaption {
+      margin-top: 10px;
+      font-size: 13.5px;
+      color: var(--muted);
+      line-height: 1.5;
+    }
+
+    .callout {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-left: 3px solid var(--stab);
+      border-radius: var(--radius);
+      padding: 14px 16px;
+      margin: 22px 0;
+      font-size: 15px;
+    }
+
+    .callout strong { color: var(--text); }
+
+    .cta-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin: 20px 0 26px;
+    }
+
+    .cta {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      text-decoration: none !important;
+      font-size: 14px;
+      font-weight: 600;
+      padding: 9px 15px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+    }
+
+    .cta:hover {
+      border-color: var(--accent);
+      background: var(--surface-2);
+    }
+
+    .cta.primary {
+      background: #238636;
+      border-color: #2ea043;
+      color: #fff;
+    }
+
+    .cta.primary:hover { background: #2ea043; }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 18px 0 24px;
+      font-size: 14.5px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      overflow: hidden;
+    }
+
+    th, td {
+      text-align: left;
+      padding: 10px 12px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    th {
+      font-size: 12px;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--muted);
+      background: var(--surface-2);
+    }
+
+    tr:last-child td { border-bottom: none; }
+
+    .num { font-family: var(--mono); }
+    .good { color: var(--stab); font-weight: 600; }
+    .bad { color: var(--raw); font-weight: 600; }
+
+    footer {
+      margin-top: 48px;
+      padding-top: 20px;
+      border-top: 1px solid var(--border);
+      color: var(--muted);
+      font-size: 13.5px;
+      display: flex;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+  </style>
+</head>
+<body>
+  <div class="topbar">
+    <div class="topbar-inner">
+      <a class="brand" href="../index.html">ocr_stabilizer</a>
+      <nav class="nav">
+        <a href="../index.html">Interactive Demo</a>
+        <a class="primary" href="https://pub.dev/packages/ocr_stabilizer" target="_blank" rel="noopener">pub.dev</a>
+        <a href="https://github.com/Abdallah01/ocr-stabilizer" target="_blank" rel="noopener">GitHub</a>
+      </nav>
+    </div>
+  </div>
+
+  <article>
+    <div class="eyebrow">Flutter · Dart · Live OCR Engineering</div>
+    <h1>Why Live ML Kit OCR Overlays Flicker in Flutter (and How to Stabilize Them in Pure Dart)</h1>
+    <p class="lead">
+      Wiring <code>google_mlkit_text_recognition</code> into a live camera or screen-translation overlay takes an afternoon. Stopping the boxes from shaking, duplicating, busting your translation cache, and lagging behind scrolls is where Day 2 gets ugly.
+    </p>
+    <div class="meta">~6 min read · Pure Dart (zero Flutter SDK lock-in) · All numbers from committed replay corpora</div>
+
+    <figure>
+      <img src="https://raw.githubusercontent.com/Abdallah01/ocr-stabilizer/9e8df3f/doc/media/stabilizer-demo-mlkit.gif" alt="Side-by-side comparison: raw per-frame ML Kit boxes jittering on the left vs stabilized boxes locked steady on the right">
+      <figcaption>
+        Real <strong>ML Kit</strong> output captured on a Galaxy S25 (14 captures under micro-scrolls, identical drawing rule on both panels). Left: raw per-frame ML Kit output. Right: tracked output from <code>OcrStabilizer</code>.
+        <a href="../index.html#mlkit-dwell">Open this exact stream in the interactive replay demo &rarr;</a>
+      </figcaption>
+    </figure>
+
+    <h2>The Day-2 wall of live OCR</h2>
+    <p>
+      If you are scanning a receipt or ID card once, raw OCR output is plenty. The moment you run OCR continuously — a live camera translator, a comic/manga reader, a scrolling WebView overlay, or a live whiteboard capture — four separate failure modes stack on top of each other:
+    </p>
+    <ol>
+      <li><strong>Per-frame box jitter:</strong> even when the page hasn't moved, screenshot compression, subpixel rasterization, and segmentation move bounding boxes 3–15 px every capture.</li>
+      <li><strong>Single-character flips:</strong> one frame reads <code>Hello world</code>, the next reads <code>Hello wor1d</code> (or in CJK, <code>于是</code> flips to <code>王是</code>). If your overlay keys translations on exact text, every flip causes a cache miss, a flicker, and a redundant translation API call.</li>
+      <li><strong>Split &amp; overlapping boxes:</strong> one frame groups three lines into a single paragraph block; the next frame reports one line inside that paragraph on its own. Naive rendering stacks duplicate boxes right on top of each other.</li>
+      <li><strong>Transient 1–2 frame dropouts:</strong> glare, scroll momentum, or a single missed detection causes an overlay box to blink out and pop back in a second later.</li>
+    </ol>
+
+    <h2>Why naive EMA smoothing makes it worse</h2>
+    <p>
+      The first thing every developer reaches for is an exponential moving average (EMA) on each box's <code>Rect</code>. Match each new box to the nearest previous box and blend <code>lerp(oldRect, newRect, 0.3)</code>.
+    </p>
+    <p>
+      It calms down static jitter — and then breaks the first time the layout actually moves.
+    </p>
+    <p>
+      Consider a real layout reflow: a 300 px banner or image finishes loading mid-page and pushes every line below it down by 300 px (while lines above stay put). We recorded this exact scenario in our <a href="https://github.com/Abdallah01/ocr-stabilizer/tree/main/doc/replay/validation/2026-08-dynamic-reflow" target="_blank" rel="noopener">dynamic reflow corpus</a> (<code>pushdown.jsonl</code>, shift at capture 7):
+    </p>
+
+    <table>
+      <thead>
+        <tr>
+          <th>Position update strategy</th>
+          <th>Lag on move frame (cap 7)</th>
+          <th>Lag 5 captures later (cap 12)</th>
+          <th>Behavior on real reflow</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>Pure damping (<code>StepResponse.damp</code>)</td>
+          <td class="num bad">123.8 px <small>(274.4 px on shifted lines)</small></td>
+          <td class="num bad">70.2 px <small>(132.5 px on shifted lines)</small></td>
+          <td>Overlay floats ~150 px above the real text for seconds</td>
+        </tr>
+        <tr>
+          <td>Coherent shift (<code>StepResponse.coherentShift</code>)</td>
+          <td class="num good">4.5 px</td>
+          <td class="num good">3.5 px</td>
+          <td>Detects the shared +310 px translation and re-anchors the moving slab immediately</td>
+        </tr>
+      </tbody>
+    </table>
+
+    <div class="cta-row">
+      <a class="cta primary" href="../index.html#reflow-pushdown:coherent:6">Inspect frame 7 with Coherent Shift &rarr;</a>
+      <a class="cta" href="../index.html#reflow-pushdown:damp:6">Compare against Naive Damping &rarr;</a>
+    </div>
+
+    <p>
+      That is the core tension of OCR stabilization: <strong>an individual block jumping 15 px is probably jitter, while 9 blocks jumping +300 px together is definitely a layout shift.</strong> Per-block smoothing cannot tell the two apart because it looks at one box at a time.
+    </p>
+
+    <h2>What actually works: five deterministic steps per capture</h2>
+    <p>
+      <a href="https://pub.dev/packages/ocr_stabilizer" target="_blank" rel="noopener"><code>ocr_stabilizer</code></a> is a pure-Dart stabilization engine extracted from a live mobile overlay pipeline. It has one runtime dependency (<code>meta</code>), no internal clock, and no warm-up delay — every block is renderable on its very first sighting and refined on subsequent captures.
+    </p>
+    <p>Each call to <code>stabilize()</code> runs five stages:</p>
+    <ol>
+      <li><strong>Intra-batch dedup &amp; spatial NMS:</strong> drops empty/whitespace noise and resolves overlapping detections within the same OCR frame before matching begins.</li>
+      <li><strong>Fuzzy identity matching + nested confirmation:</strong> matches fresh observations against a grid-cell spatial index using text similarity (Levenshtein + Jaccard) with deterministic drift-corrected center tie-breaking. If OCR splits a tracked paragraph and reports one of its lines on its own, nested-fragment matching confirms the host paragraph instead of spawning a duplicate.</li>
+      <li><strong>Batch coherent-shift detection (<code>StepResponse.coherentShift</code>):</strong> before merging individual positions, the engine checks whether a quorum of matched blocks moved by the same translation vector. If they did, that group re-anchors by the shared shift while stationary blocks above the fold stay damped.</li>
+      <li><strong>Agreement-weighted merge &amp; text voting:</strong> position merge weights anchor to observation depth (<code>fresh / (existing * n + fresh)</code>) so well-observed blocks lock steady while young blocks adapt fast. On the Galaxy S25 ML Kit dwell stream, mean per-merge jitter on established blocks drops from <strong>11.31 px</strong> (legacy ratio) to <strong>4.07 px</strong> at <code>n=3–5</code> and <strong>0.19 px</strong> at <code>n=6–10</code>. Meanwhile, confidence-weighted text voting keeps the cleanest reading when a single frame flips a character.</li>
+      <li><strong>Retention &amp; index rebuild:</strong> optionally keeps unmatched blocks alive across <code>missedFrames</code> (e.g. <code>2</code>) to prevent transient blinking, while immediately dropping retained blocks if a fresh block covers the same region.</li>
+    </ol>
+
+    <h2>10-line drop-in with <code>google_mlkit_text_recognition</code></h2>
+    <p>
+      You don't need to configure any thresholds or build custom block classes to start. Create one <code>OcrStabilizer</code> per capture stream and feed each ML Kit frame in as <code>OcrObservation.plain</code>:
+    </p>
+
+<pre><code>import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart';
+import 'package:ocr_stabilizer/ocr_stabilizer.dart';
+
+// Construct once per capture stream — defaults are the measured configuration.
+final stabilizer = OcrStabilizer&lt;void&gt;(
+  config: const StabilizerConfig(
+    retention: RetentionConfig(missedFrames: 2), // optional: bridge 1-2 missed frames
+  ),
+);
+
+List&lt;DefaultTrackedBlock&lt;void&gt;&gt; onMlKitFrame(RecognizedText recognized) {
+  final result = stabilizer.stabilize(
+    recognized.blocks.map((block) {
+      final b = block.boundingBox;
+      return OcrObservation.plain(
+        absoluteRect: AbsoluteRect.fromLTRB(b.left, b.top, b.right, b.bottom),
+        originalText: block.text,
+      );
+    }),
+  );
+  return result.stableBlocks;
+}</code></pre>
+
+    <p>
+      Because the package is pure Dart (no <code>dart:ui</code> import), it uses its own member-compatible <code>Rect</code>. Convert <code>block.absoluteRect.raw</code> back to Flutter's <code>ui.Rect</code> with a one-liner:
+    </p>
+
+<pre><code>import 'dart:ui' as ui;
+import 'package:ocr_stabilizer/ocr_stabilizer.dart';
+
+extension RectToUi on Rect {
+  ui.Rect toUi() =&gt; ui.Rect.fromLTRB(left, top, right, bottom);
+}</code></pre>
+
+    <h3>Attaching cached translations or styling</h3>
+    <p>
+      If your overlay attaches a translation or font metadata to each block, parameterize <code>OcrStabilizer&lt;MyPayload&gt;()</code> and pass <code>OcrObservation&lt;MyPayload&gt;</code>. The engine carries your payload untouched and exposes two extra cache hints on <code>StabilizationResult</code>:
+    </p>
+    <ul>
+      <li><code>result.wellObservedTexts</code> — texts that reached <code>observationCount &gt;= 3</code> (safe to cache long-term).</li>
+      <li><code>result.invalidatedTexts</code> — old readings replaced after text voting promoted a cleaner winner (invalidate stale translation).</li>
+    </ul>
+
+<pre><code>final stabilizer = OcrStabilizer&lt;MyOverlayData&gt;();
+
+final result = stabilizer.stabilize(
+  ocrBoxes.map((box) =&gt; OcrObservation&lt;MyOverlayData&gt;(
+    absoluteRect: AbsoluteRect.fromLTRB(box.left, box.top, box.right, box.bottom),
+    originalText: box.text,
+    payload: box.overlayData,
+  )),
+);</code></pre>
+
+    <h2>Bonus: grouping raw OCR lines into paragraphs (especially CJK)</h2>
+    <p>
+      Most OCR engines return line-by-line fragments that translate poorly on their own. Always stabilize at the OCR engine's native unit first (grouping before tracking cascades single-line misrecognitions into whole-paragraph resets), then optionally run the bundled <code>ParagraphGrouper</code> downstream:
+    </p>
+
+<pre><code>final grouper = ParagraphGrouper(); // Otsu gap thresholding + CJK punctuation guards
+final paragraphs = grouper.groupIntoParagraphs(
+  result.stableBlocks.map((b) =&gt; OcrBlock(
+    boundingBox: b.absoluteRect.raw,
+    text: b.originalText,
+    lines: [OcrLine(boundingBox: b.absoluteRect.raw, text: b.originalText, elements: const [])],
+  )).toList(),
+);</code></pre>
+
+    <div class="callout">
+      <strong>Try it without installing anything:</strong> the <a href="../index.html">interactive browser replay demo</a> lets you step frame-by-frame through the real Galaxy S25 ML Kit stream, the Dynamic Reflow coherent-shift comparison, and a Tesseract jitter stream, with 3-frame ghost trails and an overlay-diff toggle.
+    </div>
+
+    <div class="cta-row">
+      <a class="cta primary" href="https://pub.dev/packages/ocr_stabilizer" target="_blank" rel="noopener">View on pub.dev</a>
+      <a class="cta" href="../index.html">Open Interactive Replay Demo</a>
+      <a class="cta" href="https://github.com/Abdallah01/ocr-stabilizer" target="_blank" rel="noopener">Source &amp; Validation Corpora on GitHub</a>
+    </div>
+
+    <footer>
+      <span>Install: <code>dart pub add ocr_stabilizer</code></span>
+      <span><a href="../index.html">&larr; Back to interactive demo</a></span>
+    </footer>
+  </article>
+</body>
+</html>
