@@ -1,18 +1,18 @@
 name: ocr_stabilizer
 description: >-
-  Real-time OCR overlay stabilization engine — drift correction,
-  spatial indexing, block tracking, CJK-aware paragraph grouping.
-  Pure Dart; Flutter-ready.
-version: 3.1.0
+  Stabilize jittery live OCR overlays (ML Kit, Tesseract, Vision) — drift
+  correction, block tracking, text voting, spatial dedup, and CJK paragraph
+  grouping. Pure Dart.
+version: 3.1.1
 homepage: https://github.com/Abdallah01/ocr-stabilizer
 repository: https://github.com/Abdallah01/ocr-stabilizer
 issue_tracker: https://github.com/Abdallah01/ocr-stabilizer/issues
 
 topics:
   - ocr
-  - overlay
+  - text-recognition
   - tracking
-  - slam
+  - overlay
   - flutter
 
 environment:

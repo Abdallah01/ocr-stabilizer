@@ -1,0 +1,889 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ocr_stabilizer — Interactive Live OCR Replay Demo</title>
+  <style>
+    :root {
+      --bg: #0d1117;
+      --surface: #161b22;
+      --surface-2: #1f2630;
+      --border: #30363d;
+      --text: #e6edf3;
+      --muted: #8b949e;
+      --raw: #f85149;
+      --raw-soft: rgba(248, 81, 73, 0.14);
+      --stab: #3fb950;
+      --stab-soft: rgba(63, 185, 80, 0.14);
+      --accent: #58a6ff;
+      --amber: #d29922;
+      --amber-soft: rgba(210, 153, 34, 0.16);
+      --radius: 10px;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--sans);
+      line-height: 1.45;
+      min-height: 100vh;
+    }
+
+    .wrap {
+      max-width: 1200px;
+      margin: 0 auto;
+      padding: 20px 20px 44px;
+    }
+
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding-bottom: 16px;
+      border-bottom: 1px solid var(--border);
+      margin-bottom: 18px;
+    }
+
+    .brand h1 {
+      margin: 0;
+      font-size: 20px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .badge {
+      font-family: var(--mono);
+      font-size: 11px;
+      font-weight: 600;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: var(--stab-soft);
+      color: var(--stab);
+      border: 1px solid rgba(63, 185, 80, 0.35);
+    }
+
+    .brand p {
+      margin: 4px 0 0;
+      color: var(--muted);
+      font-size: 13.5px;
+    }
+
+    .links {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .links a {
+      text-decoration: none;
+      font-size: 13px;
+      font-weight: 600;
+      padding: 7px 12px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      transition: border-color 0.15s, background 0.15s;
+    }
+
+    .links a:hover {
+      border-color: var(--accent);
+      background: var(--surface-2);
+    }
+
+    .links a.primary {
+      background: #238636;
+      border-color: #2ea043;
+      color: #fff;
+    }
+
+    .links a.primary:hover {
+      background: #2ea043;
+    }
+
+    .toolbar {
+      display: grid;
+      grid-template-columns: 1fr auto;
+      gap: 12px;
+      margin-bottom: 14px;
+      align-items: center;
+    }
+
+    @media (max-width: 820px) {
+      .toolbar { grid-template-columns: 1fr; }
+    }
+
+    .tabs {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .tab {
+      appearance: none;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--muted);
+      padding: 8px 13px;
+      border-radius: 8px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+
+    .tab:hover { color: var(--text); border-color: #484f58; }
+
+    .tab.active {
+      background: var(--surface-2);
+      color: var(--text);
+      border-color: var(--accent);
+      box-shadow: inset 0 0 0 1px rgba(88, 166, 255, 0.25);
+    }
+
+    .arm-select-wrap {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 13px;
+      color: var(--muted);
+    }
+
+    select {
+      background: var(--surface);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 7px 10px;
+      font-size: 13px;
+      font-weight: 500;
+      cursor: pointer;
+    }
+
+    .subtitle-bar {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 11px 14px;
+      margin-bottom: 14px;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      font-size: 13px;
+    }
+
+    .subtitle-bar .desc { color: var(--text); }
+    .subtitle-bar .arm-note {
+      color: var(--muted);
+      font-family: var(--mono);
+      font-size: 12px;
+    }
+
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 10px 14px;
+      margin-bottom: 14px;
+    }
+
+    .btn-group {
+      display: inline-flex;
+      gap: 4px;
+    }
+
+    button.ctrl {
+      appearance: none;
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--text);
+      border-radius: 7px;
+      padding: 6px 11px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: border-color 0.12s;
+    }
+
+    button.ctrl:hover { border-color: var(--accent); }
+    button.ctrl.active {
+      border-color: var(--accent);
+      background: rgba(88, 166, 255, 0.16);
+      color: #a5d6ff;
+    }
+
+    .scrubber {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex: 1;
+      min-width: 200px;
+    }
+
+    .scrubber input[type="range"] {
+      flex: 1;
+      accent-color: var(--accent);
+      cursor: pointer;
+    }
+
+    .frame-label {
+      font-family: var(--mono);
+      font-size: 12px;
+      color: var(--muted);
+      min-width: 118px;
+      text-align: right;
+    }
+
+    .toggles {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      align-items: center;
+      font-size: 12.5px;
+      color: var(--muted);
+    }
+
+    .toggles label {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      cursor: pointer;
+      user-select: none;
+    }
+
+    .toggles input[type="checkbox"] {
+      accent-color: var(--accent);
+      cursor: pointer;
+    }
+
+    .stage {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 14px;
+      margin-bottom: 14px;
+    }
+
+    .stage.overlay-mode {
+      grid-template-columns: 1fr;
+    }
+
+    @media (max-width: 780px) {
+      .stage { grid-template-columns: 1fr; }
+    }
+
+    .panel {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .panel-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 9px 13px;
+      border-bottom: 1px solid var(--border);
+      font-size: 12.5px;
+      font-weight: 600;
+    }
+
+    .dot {
+      display: inline-block;
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      margin-right: 7px;
+      vertical-align: middle;
+    }
+
+    .dot.raw { background: var(--raw); }
+    .dot.stab { background: var(--stab); }
+
+    .panel-meta {
+      font-family: var(--mono);
+      font-size: 11.5px;
+      color: var(--muted);
+      font-weight: 400;
+    }
+
+    .canvas-box {
+      position: relative;
+      background: #0b0f14;
+      height: 490px;
+      width: 100%;
+    }
+
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      cursor: crosshair;
+    }
+
+    .telemetry {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+      gap: 10px;
+      margin-bottom: 16px;
+    }
+
+    .stat {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 10px 13px;
+    }
+
+    .stat .k {
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--muted);
+      margin-bottom: 4px;
+    }
+
+    .stat .v {
+      font-family: var(--mono);
+      font-size: 13.5px;
+      font-weight: 600;
+      color: var(--text);
+    }
+
+    .stat.shift-active {
+      border-color: var(--amber);
+      background: var(--amber-soft);
+    }
+
+    .stat.shift-active .v {
+      color: #f0c05a;
+    }
+
+    .inspector {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 10px 14px;
+      font-family: var(--mono);
+      font-size: 12px;
+      color: var(--muted);
+      margin-bottom: 18px;
+      min-height: 40px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .inspector strong { color: var(--text); }
+
+    footer {
+      color: var(--muted);
+      font-size: 12px;
+      display: flex;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 8px;
+      padding-top: 12px;
+      border-top: 1px solid var(--border);
+    }
+
+    footer code {
+      font-family: var(--mono);
+      background: var(--surface);
+      padding: 2px 6px;
+      border-radius: 4px;
+      color: var(--text);
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div class="brand">
+        <h1>
+          ocr_stabilizer
+          <span class="badge">Real Engine Output</span>
+        </h1>
+        <p>Interactive replay of committed ML Kit, reflow, and Tesseract corpora through <code>OcrStabilizer</code> — no mock-ups.</p>
+      </div>
+      <div class="links">
+        <a class="primary" href="https://pub.dev/packages/ocr_stabilizer" target="_blank" rel="noopener">pub.dev</a>
+        <a href="https://github.com/Abdallah01/ocr-stabilizer" target="_blank" rel="noopener">GitHub</a>
+      </div>
+    </header>
+
+    <div class="toolbar">
+      <div class="tabs" id="datasetTabs"></div>
+      <div class="arm-select-wrap">
+        <label for="armSelect">Config:</label>
+        <select id="armSelect"></select>
+      </div>
+    </div>
+
+    <div class="subtitle-bar">
+      <div class="desc" id="datasetDesc">Loading replay corpus...</div>
+      <div class="arm-note" id="armNote"></div>
+    </div>
+
+    <div class="controls">
+      <div class="btn-group">
+        <button class="ctrl" id="playBtn" title="Space">⏸ Pause</button>
+        <button class="ctrl" id="prevBtn" title="Left Arrow">◀</button>
+        <button class="ctrl" id="nextBtn" title="Right Arrow">▶</button>
+      </div>
+
+      <div class="scrubber">
+        <input type="range" id="frameSlider" min="0" max="0" value="0">
+        <div class="frame-label" id="frameLabel">Frame 0 / 0</div>
+      </div>
+
+      <select id="speedSelect" title="Playback speed">
+        <option value="850">0.5×</option>
+        <option value="450" selected>1×</option>
+        <option value="220">2×</option>
+      </select>
+
+      <div class="btn-group">
+        <button class="ctrl active" id="modeSplit">Side by side</button>
+        <button class="ctrl" id="modeOverlay">Overlay diff</button>
+      </div>
+
+      <div class="toggles">
+        <label><input type="checkbox" id="trailsToggle" checked> 3-frame trails</label>
+        <label><input type="checkbox" id="textToggle" checked> Labels</label>
+        <label><input type="checkbox" id="fullPageToggle"> Full page</label>
+      </div>
+    </div>
+
+    <div class="stage" id="stage">
+      <div class="panel" id="rawPanel">
+        <div class="panel-head">
+          <span><span class="dot raw"></span><span id="rawHeadTitle">Raw OCR (per capture)</span></span>
+          <span class="panel-meta" id="rawMeta">0 boxes</span>
+        </div>
+        <div class="canvas-box">
+          <canvas id="rawCanvas"></canvas>
+        </div>
+      </div>
+      <div class="panel" id="stabPanel">
+        <div class="panel-head">
+          <span><span class="dot stab"></span><span id="stabHeadTitle">OcrStabilizer</span></span>
+          <span class="panel-meta" id="stabMeta">0 boxes</span>
+        </div>
+        <div class="canvas-box">
+          <canvas id="stabCanvas"></canvas>
+        </div>
+      </div>
+    </div>
+
+    <div class="telemetry">
+      <div class="stat">
+        <div class="k">Identity turnover</div>
+        <div class="v" id="statTurnover">—</div>
+      </div>
+      <div class="stat" id="shiftCard">
+        <div class="k">Coherent shift</div>
+        <div class="v" id="statShift">none</div>
+      </div>
+      <div class="stat">
+        <div class="k">Boxes (raw → stabilized)</div>
+        <div class="v" id="statCounts">—</div>
+      </div>
+      <div class="stat">
+        <div class="k">Max observation depth</div>
+        <div class="v" id="statDepth">—</div>
+      </div>
+    </div>
+
+    <div class="inspector" id="inspector">
+      <span>Hover over any box to inspect its coordinates, text, and observation count.</span>
+      <span>Shortcuts: <strong>Space</strong> play/pause · <strong>← / →</strong> step frame</span>
+    </div>
+
+    <footer>
+      <div>Generated directly from Dart engine output via <code>dart run tool/replay/export_demo_data.dart</code></div>
+      <div>Install: <code>dart pub add ocr_stabilizer</code></div>
+    </footer>
+  </div>
+
+  <script>
+    const TRAIL = 3;
+    const state = {
+      datasets: [],
+      datasetIdx: 0,
+      armIdx: 0,
+      frameIdx: 0,
+      playing: true,
+      speedMs: 450,
+      overlayMode: false,
+      trails: true,
+      showText: true,
+      fullPage: false,
+      timer: null,
+      hovered: null, // { panel: 'raw'|'stab', block }
+    };
+
+    const els = {
+      tabs: document.getElementById('datasetTabs'),
+      armSelect: document.getElementById('armSelect'),
+      datasetDesc: document.getElementById('datasetDesc'),
+      armNote: document.getElementById('armNote'),
+      playBtn: document.getElementById('playBtn'),
+      prevBtn: document.getElementById('prevBtn'),
+      nextBtn: document.getElementById('nextBtn'),
+      slider: document.getElementById('frameSlider'),
+      frameLabel: document.getElementById('frameLabel'),
+      speedSelect: document.getElementById('speedSelect'),
+      modeSplit: document.getElementById('modeSplit'),
+      modeOverlay: document.getElementById('modeOverlay'),
+      trailsToggle: document.getElementById('trailsToggle'),
+      textToggle: document.getElementById('textToggle'),
+      fullPageToggle: document.getElementById('fullPageToggle'),
+      stage: document.getElementById('stage'),
+      rawPanel: document.getElementById('rawPanel'),
+      stabPanel: document.getElementById('stabPanel'),
+      rawHeadTitle: document.getElementById('rawHeadTitle'),
+      stabHeadTitle: document.getElementById('stabHeadTitle'),
+      rawMeta: document.getElementById('rawMeta'),
+      stabMeta: document.getElementById('stabMeta'),
+      rawCanvas: document.getElementById('rawCanvas'),
+      stabCanvas: document.getElementById('stabCanvas'),
+      statTurnover: document.getElementById('statTurnover'),
+      statShift: document.getElementById('statShift'),
+      shiftCard: document.getElementById('shiftCard'),
+      statCounts: document.getElementById('statCounts'),
+      statDepth: document.getElementById('statDepth'),
+      inspector: document.getElementById('inspector'),
+    };
+
+    function currentDataset() { return state.datasets[state.datasetIdx]; }
+    function currentArm() { return currentDataset().arms[state.armIdx]; }
+
+    function getRegion(ds) {
+      if (!state.fullPage && ds.focusRegion) {
+        const [l, t, r, b] = ds.focusRegion;
+        return { l, t, r, b };
+      }
+      const pad = 24;
+      return {
+        l: ds.bounds.minX - pad,
+        t: ds.bounds.minY - pad,
+        r: ds.bounds.maxX + pad,
+        b: ds.bounds.maxY + pad,
+      };
+    }
+
+    function fitTransform(canvas, region) {
+      const rect = canvas.getBoundingClientRect();
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const cw = Math.max(1, Math.round(rect.width * dpr));
+      const ch = Math.max(1, Math.round(rect.height * dpr));
+      if (canvas.width !== cw || canvas.height !== ch) {
+        canvas.width = cw;
+        canvas.height = ch;
+      }
+      const pad = 16 * dpr;
+      const rw = Math.max(1, region.r - region.l);
+      const rh = Math.max(1, region.b - region.t);
+      const scale = Math.min((cw - pad * 2) / rw, (ch - pad * 2) / rh);
+      const ox = (cw - rw * scale) / 2 - region.l * scale;
+      const oy = (ch - rh * scale) / 2 - region.t * scale;
+      return { dpr, cw, ch, scale, ox, oy };
+    }
+
+    function drawBoxList(ctx, t, blocks, rgb, alphaStroke, alphaFill, lineWidth, drawLabels) {
+      for (const b of blocks) {
+        const [l, top, r, bot] = b.r;
+        const x = l * t.scale + t.ox;
+        const y = top * t.scale + t.oy;
+        const w = (r - l) * t.scale;
+        const h = (bot - top) * t.scale;
+        if (x + w < 0 || x > t.cw || y + h < 0 || y > t.ch) continue;
+        if (alphaFill > 0) {
+          ctx.fillStyle = `rgba(${rgb}, ${alphaFill})`;
+          ctx.fillRect(x, y, w, h);
+        }
+        ctx.strokeStyle = `rgba(${rgb}, ${alphaStroke})`;
+        ctx.lineWidth = lineWidth * t.dpr;
+        ctx.strokeRect(x, y, w, h);
+
+        if (drawLabels && w > 28 * t.dpr && h > 11 * t.dpr && b.t) {
+          ctx.save();
+          ctx.beginPath();
+          ctx.rect(x + 2 * t.dpr, y + 1 * t.dpr, w - 4 * t.dpr, h - 2 * t.dpr);
+          ctx.clip();
+          const fontSize = Math.max(9, Math.min(12, Math.floor((h / t.dpr) * 0.52))) * t.dpr;
+          ctx.font = `500 ${fontSize}px ${getComputedStyle(document.body).fontFamily}`;
+          ctx.fillStyle = `rgba(230, 237, 243, 0.85)`;
+          ctx.textBaseline = 'middle';
+          ctx.fillText(b.t, x + 4 * t.dpr, y + h / 2);
+          ctx.restore();
+        }
+      }
+    }
+
+    function drawBackgroundGrid(ctx, t) {
+      ctx.fillStyle = '#0b0f14';
+      ctx.fillRect(0, 0, t.cw, t.ch);
+      ctx.strokeStyle = 'rgba(48, 54, 61, 0.25)';
+      ctx.lineWidth = 1;
+      const step = 40 * t.dpr;
+      for (let x = step; x < t.cw; x += step) {
+        ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, t.ch); ctx.stroke();
+      }
+      for (let y = step; y < t.ch; y += step) {
+        ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(t.cw, y); ctx.stroke();
+      }
+    }
+
+    function renderPanel(canvas, frames, idx, rgb, overlayRawFrames) {
+      const ds = currentDataset();
+      const region = getRegion(ds);
+      const t = fitTransform(canvas, region);
+      const ctx = canvas.getContext('2d');
+      drawBackgroundGrid(ctx, t);
+
+      if (overlayRawFrames) {
+        // Overlay diff mode: draw raw in coral, stabilized on top in emerald.
+        if (state.trails) {
+          for (let back = TRAIL; back >= 1; back--) {
+            const j = idx - back;
+            if (j < 0) continue;
+            const a = (0.32 - 0.08 * back);
+            drawBoxList(ctx, t, overlayRawFrames[j].blocks, '248, 81, 73', a, 0, 1, false);
+            drawBoxList(ctx, t, frames[j].blocks, '63, 185, 80', a, 0, 1, false);
+          }
+        }
+        drawBoxList(ctx, t, overlayRawFrames[idx].blocks, '248, 81, 73', 0.85, 0.10, 1.5, false);
+        drawBoxList(ctx, t, frames[idx].blocks, '63, 185, 80', 0.98, 0.14, 2, state.showText);
+        return t;
+      }
+
+      if (state.trails) {
+        for (let back = TRAIL; back >= 1; back--) {
+          const j = idx - back;
+          if (j < 0) continue;
+          const a = (0.38 - 0.09 * back);
+          drawBoxList(ctx, t, frames[j].blocks, rgb, a, 0, 1, false);
+        }
+      }
+      drawBoxList(ctx, t, frames[idx].blocks, rgb, 0.95, 0.13, 1.8, state.showText);
+      return t;
+    }
+
+    function render() {
+      if (!state.datasets.length) return;
+      const ds = currentDataset();
+      const arm = currentArm();
+      const i = state.frameIdx;
+      const rawFrame = ds.raw[i];
+      const stabFrame = arm.frames[i];
+
+      els.slider.max = ds.raw.length - 1;
+      els.slider.value = i;
+      els.frameLabel.textContent = `Frame ${i + 1} / ${ds.raw.length} · cap #${rawFrame.cap}`;
+      els.datasetDesc.textContent = ds.subtitle;
+      els.armNote.textContent = arm.note;
+
+      els.stage.classList.toggle('overlay-mode', state.overlayMode);
+      els.rawPanel.style.display = state.overlayMode ? 'none' : 'flex';
+      els.modeSplit.classList.toggle('active', !state.overlayMode);
+      els.modeOverlay.classList.toggle('active', state.overlayMode);
+
+      if (state.overlayMode) {
+        els.stabHeadTitle.textContent = `Overlay diff — Raw (red) vs ${arm.label} (green)`;
+        els.stabMeta.textContent = `${rawFrame.blocks.length} raw · ${stabFrame.blocks.length} stabilized`;
+        state.stabTransform = renderPanel(els.stabCanvas, arm.frames, i, '63, 185, 80', ds.raw);
+      } else {
+        els.rawHeadTitle.textContent = 'Raw OCR (per capture)';
+        els.stabHeadTitle.textContent = `OcrStabilizer — ${arm.label}`;
+        els.rawMeta.textContent = `${rawFrame.blocks.length} boxes`;
+        els.stabMeta.textContent = `${stabFrame.blocks.length} boxes`;
+        state.rawTransform = renderPanel(els.rawCanvas, ds.raw, i, '248, 81, 73', null);
+        state.stabTransform = renderPanel(els.stabCanvas, arm.frames, i, '63, 185, 80', null);
+      }
+
+      const to = stabFrame.turnover;
+      els.statTurnover.textContent = `merged ${to.m} · new ${to.a} · retained ${to.r} · dropped ${to.d}`;
+      els.statCounts.textContent = `${rawFrame.blocks.length} → ${stabFrame.blocks.length}`;
+      const maxObs = stabFrame.blocks.reduce((acc, b) => Math.max(acc, b.n || 1), 0);
+      els.statDepth.textContent = `${maxObs} captures`;
+
+      if (stabFrame.shift) {
+        const s = stabFrame.shift;
+        els.shiftCard.classList.add('shift-active');
+        els.statShift.textContent = `dx ${s.dx >= 0 ? '+' : ''}${s.dx}, dy ${s.dy >= 0 ? '+' : ''}${s.dy} px (${s.members} blocks · ${s.src})`;
+      } else {
+        els.shiftCard.classList.remove('shift-active');
+        els.statShift.textContent = 'none';
+      }
+    }
+
+    function hitTest(canvas, transform, blocks, clientX, clientY) {
+      if (!transform) return null;
+      const rect = canvas.getBoundingClientRect();
+      const px = (clientX - rect.left) * transform.dpr;
+      const py = (clientY - rect.top) * transform.dpr;
+      for (let i = blocks.length - 1; i >= 0; i--) {
+        const b = blocks[i];
+        const [l, top, r, bot] = b.r;
+        const x1 = l * transform.scale + transform.ox;
+        const y1 = top * transform.scale + transform.oy;
+        const x2 = r * transform.scale + transform.ox;
+        const y2 = bot * transform.scale + transform.oy;
+        if (px >= x1 && px <= x2 && py >= y1 && py <= y2) return b;
+      }
+      return null;
+    }
+
+    function bindHover(canvas, kind) {
+      canvas.addEventListener('mousemove', (e) => {
+        if (!state.datasets.length) return;
+        const ds = currentDataset();
+        const arm = currentArm();
+        const blocks = kind === 'raw' ? ds.raw[state.frameIdx].blocks : arm.frames[state.frameIdx].blocks;
+        const t = kind === 'raw' ? state.rawTransform : state.stabTransform;
+        const hit = hitTest(canvas, t, blocks, e.clientX, e.clientY);
+        if (hit) {
+          const [l, top, r, bot] = hit.r;
+          const label = kind === 'raw' ? 'RAW' : 'STABILIZED';
+          els.inspector.innerHTML =
+            `<span><strong>[${label}]</strong> "${escapeHtml(hit.t)}"</span>` +
+            `<span>rect=(${l}, ${top}) ${(r - l).toFixed(1)}×${(bot - top).toFixed(1)} · obs=<strong>${hit.n}</strong></span>`;
+        }
+      });
+    }
+
+    function escapeHtml(s) {
+      return String(s).replace(/[&<>"']/g, (c) => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+      }[c]));
+    }
+
+    function restartTimer() {
+      if (state.timer) clearInterval(state.timer);
+      state.timer = null;
+      els.playBtn.textContent = state.playing ? '⏸ Pause' : '▶ Play';
+      if (state.playing) {
+        state.timer = setInterval(() => {
+          const len = currentDataset().raw.length;
+          state.frameIdx = (state.frameIdx + 1) % len;
+          render();
+        }, state.speedMs);
+      }
+    }
+
+    function selectDataset(idx) {
+      state.datasetIdx = idx;
+      state.armIdx = 0;
+      state.frameIdx = 0;
+      [...els.tabs.children].forEach((btn, i) => btn.classList.toggle('active', i === idx));
+      els.armSelect.innerHTML = '';
+      currentDataset().arms.forEach((arm, i) => {
+        const opt = document.createElement('option');
+        opt.value = i;
+        opt.textContent = arm.label;
+        els.armSelect.appendChild(opt);
+      });
+      render();
+    }
+
+    async function init() {
+      const resp = await fetch('demo-data.json');
+      const data = await resp.json();
+      state.datasets = data.datasets;
+
+      state.datasets.forEach((ds, i) => {
+        const btn = document.createElement('button');
+        btn.className = 'tab';
+        btn.textContent = ds.title;
+        btn.addEventListener('click', () => selectDataset(i));
+        els.tabs.appendChild(btn);
+      });
+
+      els.armSelect.addEventListener('change', (e) => {
+        state.armIdx = Number(e.target.value);
+        render();
+      });
+
+      els.playBtn.addEventListener('click', () => {
+        state.playing = !state.playing;
+        restartTimer();
+      });
+
+      els.prevBtn.addEventListener('click', () => {
+        state.playing = false;
+        restartTimer();
+        const len = currentDataset().raw.length;
+        state.frameIdx = (state.frameIdx - 1 + len) % len;
+        render();
+      });
+
+      els.nextBtn.addEventListener('click', () => {
+        state.playing = false;
+        restartTimer();
+        const len = currentDataset().raw.length;
+        state.frameIdx = (state.frameIdx + 1) % len;
+        render();
+      });
+
+      els.slider.addEventListener('input', (e) => {
+        state.playing = false;
+        restartTimer();
+        state.frameIdx = Number(e.target.value);
+        render();
+      });
+
+      els.speedSelect.addEventListener('change', (e) => {
+        state.speedMs = Number(e.target.value);
+        restartTimer();
+      });
+
+      els.modeSplit.addEventListener('click', () => { state.overlayMode = false; render(); });
+      els.modeOverlay.addEventListener('click', () => { state.overlayMode = true; render(); });
+      els.trailsToggle.addEventListener('change', (e) => { state.trails = e.target.checked; render(); });
+      els.textToggle.addEventListener('change', (e) => { state.showText = e.target.checked; render(); });
+      els.fullPageToggle.addEventListener('change', (e) => { state.fullPage = e.target.checked; render(); });
+
+      window.addEventListener('resize', render);
+      window.addEventListener('keydown', (e) => {
+        if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
+        if (e.code === 'Space') { e.preventDefault(); els.playBtn.click(); }
+        if (e.code === 'ArrowLeft') { e.preventDefault(); els.prevBtn.click(); }
+        if (e.code === 'ArrowRight') { e.preventDefault(); els.nextBtn.click(); }
+      });
+
+      bindHover(els.rawCanvas, 'raw');
+      bindHover(els.stabCanvas, 'stab');
+
+      selectDataset(0);
+      restartTimer();
+    }
+
+    init().catch((err) => {
+      els.datasetDesc.textContent = `Failed to load demo-data.json: ${err}`;
+    });
+  </script>
+</body>
+</html>

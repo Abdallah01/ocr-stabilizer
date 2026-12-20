@@ -5,59 +5,46 @@
 
 import 'package:ocr_stabilizer/ocr_stabilizer.dart';
 
-/// Minimal example: stabilize two batches of OCR observations through
-/// [OcrStabilizer] using [OcrObservation.plain].
+/// Minimal zero-config example: stabilize two jittered OCR captures with
+/// [OcrStabilizer] and [OcrObservation.plain].
 ///
-/// The engine is constructed with `BandFallbackMode.observeOnly` — the
-/// band-relaxed second-pass match path runs and populates
-/// [BandFallbackStats], but never returns a band candidate. This is the
-/// recommended starting point: read the counters in production captures,
-/// then flip to [BandFallbackMode.admit] once the ratios justify it.
-/// Note that [BandFallbackStats.matchesAdmitted] stays at zero in
-/// observeOnly by construction — the counter only ticks when a band
-/// match is actually returned, which requires [BandFallbackMode.admit].
+/// For band-fallback telemetry and per-capture decision signals
+/// (`identityTurnover`, `coherentShift`, `transformEstimate`), see
+/// `example/telemetry_example.dart`.
 void main() {
-  // The common path (#170): one object, one generic parameter, the merger
-  // pre-wired. `StabilizationEngine<DefaultTrackedBlock<void>, void>(
-  // merger: (existing, fresh, merge) => existing.applyMerge(merge), ...)`
-  // is the same engine spelled out — use that form for a custom Track type.
-  final engine = OcrStabilizer<void>(
-    config: StabilizerConfig(
-      matching: MatchingConfig(
-        bandFallback:
-            const BandFallbackConfig(mode: BandFallbackMode.observeOnly),
-      ),
+  // Construct once per capture stream. Defaults are the tuned configuration.
+  final stabilizer = OcrStabilizer<void>();
+
+  // Capture 1: two text blocks detected. Usable immediately on frame 1.
+  final capture1 = stabilizer.stabilize([
+    OcrObservation.plain(
+      absoluteRect: AbsoluteRect.fromLTWH(10, 100, 200, 30),
+      originalText: 'Hello world',
     ),
-  );
+    OcrObservation.plain(
+      absoluteRect: AbsoluteRect.fromLTWH(10, 150, 150, 30),
+      originalText: 'Goodbye',
+    ),
+  ]);
+  print('Capture 1: ${capture1.stableBlocks.length} blocks');
 
-  // First capture: two text blocks observed.
-  final batch1 = [
-    _obs(text: 'Hello world', left: 10, top: 100, width: 200, height: 30),
-    _obs(text: 'Goodbye', left: 10, top: 150, width: 150, height: 30),
-  ];
-  final result1 = engine.stabilize(batch1);
-  print('Capture 1: ${result1.stableBlocks.length} stable blocks');
+  // Capture 2: the same blocks with 2-3 px OCR jitter and a single-char flip.
+  // The engine matches them to their existing tracks, damps the jitter, and
+  // keeps observation history without spawning duplicates.
+  final capture2 = stabilizer.stabilize([
+    OcrObservation.plain(
+      absoluteRect: AbsoluteRect.fromLTWH(13, 102, 200, 30),
+      originalText: 'Hello wor1d',
+      textConfidence: TextConfidence.from(0.7),
+    ),
+    OcrObservation.plain(
+      absoluteRect: AbsoluteRect.fromLTWH(11, 148, 150, 30),
+      originalText: 'Goodbye',
+    ),
+  ]);
 
-  // stabilize() rebuilds engine.spatialIndex internally — the second
-  // capture matches against batch1 with no caller-side index management.
-
-  // Second capture: same text at slightly different positions (OCR jitter).
-  final batch2 = [
-    _obs(text: 'Hello world', left: 12, top: 102, width: 200, height: 30),
-    _obs(text: 'Goodbye', left: 11, top: 149, width: 150, height: 30),
-  ];
-  final result2 = engine.stabilize(batch2);
-  print('Capture 2: ${result2.stableBlocks.length} stable blocks');
-  // 2.5.0 — what the engine decided this capture, without reading blocks:
-  // the identity census, and the coherent shift if one was decided
-  // (`null` here — the two captures agree, nothing moved as a slab).
-  print('  ${result2.identityTurnover}');
-  print('  coherent shift: ${result2.coherentShift ?? 'none'}');
-  // 2.6.0 — the similarity transform the matched pairs describe; `null`
-  // here because two pairs are under the three-pair floor.
-  print('  transform: ${result2.transformEstimate ?? 'none'}');
-
-  for (final block in result2.stableBlocks) {
+  print('Capture 2: ${capture2.stableBlocks.length} stable blocks');
+  for (final block in capture2.stableBlocks) {
     print(
       '  "${block.originalText}" at '
       '(${block.absoluteRect.left.toStringAsFixed(1)}, '
@@ -65,36 +52,4 @@ void main() {
       'observations=${block.observationCount}',
     );
   }
-
-  // Band-fallback telemetry — read in production to decide whether to
-  // flip the engine into BandFallbackMode.admit. With this minimal
-  // example's clean synthetic data, the primary path matches every
-  // observation so the band counters stay at or near zero. In real OCR
-  // captures, single-character jitter will tick `bandMatchesIdentified`
-  // and the `rejected*` counters; only those non-zero ratios justify a
-  // flip to admit mode. See `BandFallbackStats` for per-counter
-  // semantics and the decomposability invariant.
-  final s = engine.bandStats;
-  print('Band stats —\n'
-      '  primary admits=${s.primaryMatchesAdmitted}\n'
-      '  primary misses=${s.primaryMatchesRejected}\n'
-      '  candidates considered=${s.candidatesConsidered}\n'
-      '  band would-admit=${s.bandMatchesIdentified}\n'
-      '  rejected obs-floor=${s.rejectedCandidateFloor}\n'
-      '  rejected spatial=${s.rejectedSpatial}\n'
-      '  rejected text-band=${s.rejectedTextBand}\n'
-      '  matches admitted=${s.matchesAdmitted}');
-}
-
-OcrObservation<Null> _obs({
-  required String text,
-  required double left,
-  required double top,
-  required double width,
-  required double height,
-}) {
-  return OcrObservation.plain(
-    absoluteRect: AbsoluteRect.fromLTWH(left, top, width, height),
-    originalText: text,
-  );
 }
