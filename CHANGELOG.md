@@ -1,3 +1,28 @@
+## 3.1.1 - 2026-12-20
+
+Documentation, example, and pub.dev storefront update. No library code or
+numerics changed.
+
+### Changed
+- **README & pub.dev listing (`README.md`, `pubspec.yaml`).** Moved the
+  Galaxy S25 ML Kit before/after GIF above the fold, simplified the Quick
+  Start to zero-config `OcrStabilizer<void>()` + `OcrObservation.plain(...)`,
+  added a copy-paste `google_mlkit_text_recognition` Flutter snippet and
+  EMA comparison table, and updated `pubspec.yaml` `description` and `topics`
+  (`text-recognition` replacing `slam`).
+- **Examples (`example/example.dart`, `example/telemetry_example.dart`).**
+  Trimmed `example/example.dart` (the pub.dev **Example** tab) to a
+  zero-config demo showing jitter damping and single-character flip stability;
+  moved the band-fallback `observeOnly` and decision-telemetry walkthrough to
+  `example/telemetry_example.dart`.
+
+### Added
+- **Interactive GitHub Pages replay demo (`docs/`, `tool/replay/export_demo_data.dart`).**
+  Zero-dependency browser Canvas player over real engine output exported from
+  three committed corpora (ML Kit Galaxy S25, Dynamic Reflow `coherentShift`
+  vs `damp`, and Tesseract jitter dwell). Excluded from the pub.dev archive
+  via `.pubignore`.
+
 ## 3.1.0 - 2026-12-19
 
 ### Changed
